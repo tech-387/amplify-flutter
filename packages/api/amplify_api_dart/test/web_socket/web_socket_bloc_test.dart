@@ -822,6 +822,32 @@ void main() {
         await bloc.done.future;
       });
 
+      test(
+        'cancel() drops the subscription when AppSync never completes it',
+        () async {
+          final subscribeEvent = SubscribeEvent(subscriptionRequest, () {
+            service!.channel.sink.add(mockDataString);
+          });
+
+          final dataCompleter = Completer<String>();
+          final bloc = getWebSocketBloc();
+          service!.completeOnStop = false;
+          final streamSub = bloc
+              .subscribe(subscribeEvent)
+              .listen((event) => dataCompleter.complete(event.data));
+
+          await dataCompleter.future;
+
+          // Without a `complete` the subscription must still be dropped, so
+          // the bloc disconnects due to no active subscriptions.
+          expect(bloc.stream, emitsThrough(isA<DisconnectedState>()));
+
+          await streamSub.cancel();
+
+          await bloc.done.future;
+        },
+      );
+
       test('a process resumes with autoReconnect disabled', () async {
         final blocReady = Completer<void>();
         final subscribeEvent = SubscribeEvent(

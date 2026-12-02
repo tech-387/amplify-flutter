@@ -581,12 +581,30 @@ class WebSocketBloc with AWSDebuggable, AmplifyLoggerMixin {
     await _close();
   }
 
-  /// Sends stop message
+  /// Sends stop message and drops the subscription bloc.
+  ///
+  /// A bloc asks to unsubscribe when its last listener cancels, so nothing
+  /// reads it any more. It is removed and closed right away instead of waiting
+  /// for AppSync's `complete`: AppSync never answers the stop of some
+  /// subscriptions (e.g. `onUpdateUserLatestOnline`), and a kept bloc pins its
+  /// `onEstablished` callback and everything that closure captures until the
+  /// socket is torn down. A late `complete` or data message for it is ignored
+  /// by [_sendEventToSubBloc].
   Stream<WebSocketState> unsubscribe(UnsubscribeEvent event) async* {
     if (_currentState is! ConnectedState) {
       return;
     }
-    await _currentState.service.unsubscribe(event.request.id);
+    final id = event.request.id;
+    await _currentState.service.unsubscribe(id);
+
+    final subBloc = _currentState.subscriptionBlocs.remove(id);
+    if (subBloc != null) {
+      logger.verbose('Removed subscription $id after sending stop');
+      subBloc.close().ignore();
+      if (_currentState.subscriptionBlocs.isEmpty) {
+        add(const ShutdownEvent());
+      }
+    }
     // TODO(dnys1): Yield broken on web debug build.
     yield* const Stream.empty();
   }

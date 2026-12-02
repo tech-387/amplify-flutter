@@ -295,9 +295,16 @@ class MockWebSocketService extends AmplifyWebSocketService {
     return transformStream(channel.stream);
   }
 
+  /// Whether a stop is answered with `complete`, like AppSync does for most
+  /// (not all) subscriptions.
+  bool completeOnStop = true;
+
   @override
   Future<void> unsubscribe(String subscriptionId) async {
     await super.unsubscribe(subscriptionId);
+    if (!completeOnStop) {
+      return;
+    }
 
     final completeMessage = jsonEncode({
       'id': subscriptionId,
